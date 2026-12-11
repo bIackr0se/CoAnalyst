@@ -126,7 +126,7 @@ these checks and need their own.
 
 ## Publications
 
-- **WFCS 2026 (Work-in-Progress):** *CoAnalyst: An Agentic, LLM-based
+- **WFCS 2026 (Work-in-Progress):** *CoAnalyst: An Agentic, LLM-Based
   Cybersecurity Analyst for Industrial Control Systems*, Çil, Rahmani,
   Sikora.
 - **SHIELD-AI 2026 (ECML PKDD Workshop):** *When the Analyst Scans for the
