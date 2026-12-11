@@ -1,114 +1,115 @@
-# AutoMCP
+# CoAnalyst
 
-**CoAnalyst is a research analyst for OT/IT security alerts.** Built with
-LangGraph, it retrieves Elastic Security records, analyzes the selected evidence,
-and places a human review gate on its standby verdicts.
-
-AutoMCP is the repository name; CoAnalyst is the system; `KisteAgent` is its
-runtime directory.
+**CoAnalyst is a research analyst for OT/IT security alerts.** It is built with
+LangGraph: it retrieves Elastic Security records, analyzes the selected evidence
+and, in standby mode, holds each verdict for human review before it is kept.
+The runtime lives in the `KisteGraph/KisteAgent` directory.
 
 ## Try the evidence workbench
 
-What reaches the analyst when the context window has only three places?
-Advance a fictional shift, watch an older critical record leave the recent
-window, then switch on the severity reserve. Inspect the newer record that
-gives up its slot before keeping or discarding a prewritten sample verdict.
+The workbench shows which alerts reach the analyst when its context window
+holds only three records. You advance a fictional shift and watch an older
+critical record drop out of the three most recent ones. Then you switch on the
+severity reserve, which keeps that record and gives up a newer low-severity
+one instead. Finally, you keep or discard a prewritten sample verdict.
 
-With **Python 3.10+**, from a clone or downloaded source archive:
+With **Python 3.10+**, from a clone or a downloaded source archive:
 
 ```bash
 python3 -m workbench
 ```
 
-Open **http://127.0.0.1:8765**. Stop with `Ctrl-C`.
-No dependency installation, credentials, model, or Elasticsearch is needed.
-The demo serves only its named assets and fictional records on loopback.
+Then open **http://127.0.0.1:8765** and stop the server with `Ctrl-C`.
+The demo needs no dependencies, credentials, model or Elasticsearch, and it
+serves only its own assets and fictional records on loopback.
 
-The retention step calls the **same function used by CoAnalyst**,
-[`severity_aware_retain`](KisteGraph/KisteAgent/alert_retention.py).
-The input queries are local stand-ins, and the verdict is prewritten. The
-review controls stay in the page; they illustrate a decision without running
-the operational graph or sending anything to a provider.
+The retention step calls the **same function that CoAnalyst uses**,
+[`severity_aware_retain`](KisteGraph/KisteAgent/alert_retention.py). However,
+the input queries are local stand-ins and the verdict is prewritten. The review
+controls therefore stay in the page: they illustrate a decision without running
+the operational graph or sending anything to a model provider.
 
-```text
-                    Three context slots, at the end of this fixture
+At the end of the fixture, the three context slots hold:
 
-Recency only        [ A-022 · low ] [ A-021 · low ] [ A-020 · low ]
-Severity reserve    [ A-022 · low ] [ A-021 · low ] [ A-017 · critical ]
-                                                   ↑ older record retained
-```
+| Mode | Slot 1 | Slot 2 | Slot 3 |
+|---|---|---|---|
+| Recency only | A-022, low | A-021, low | A-020, low |
+| Severity reserve | A-022, low | A-021, low | **A-017, critical** (older, retained) |
 
-Use `python3 -m workbench --port 8766` if the default port is occupied.
-For machine-readable evidence, `python3 -m workbench --export` prints the
-selection at every replay step as JSON.
+If the default port is taken, use `python3 -m workbench --port 8766`. In
+addition, for machine-readable evidence, `python3 -m workbench --export` prints the selection
+at every replay step as JSON.
 
 ## Choose a path
 
 | | Evidence workbench | Research runtime |
 |---|---|---|
 | Purpose | Inspect retention and a sample review decision | Analyze alerts from a configured Elastic cluster |
-| Data | Six fixed fictional records | Deployment-specific alert index |
+| Data | Six fixed fictional records | A deployment-specific alert index |
 | Services | None | Elasticsearch and an LLM backend |
-| Entry point | `python3 -m workbench` | [`langgraph.json`](KisteGraph/KisteAgent/langgraph.json) → `agent.py:graph` |
-| Verification here | Helper, HTTP boundary, browser interactions | Configured graph compilation; live integrations need the operator’s services |
+| Entry point | `python3 -m workbench` | [`langgraph.json`](KisteGraph/KisteAgent/langgraph.json), which points to `agent.py:graph` |
+| Tested in this repository | Helper function, HTTP boundary, browser interactions | Graph compilation; live integrations need the operator's own services |
 
-The runtime is **source-based**. The current `kiste-agent` package metadata
-still packages a LangGraph starter module, so a wheel is not a runnable
-CoAnalyst distribution. Use the configured graph and the
+The runtime runs **from source**. The current `kiste-agent` package metadata
+still packages a LangGraph starter module, so a built wheel does not contain a
+runnable CoAnalyst. Instead, use the configured graph and the
 [runtime guide](KisteGraph/KisteAgent/README.md).
 
 ## How the analyst is organized
 
-```text
-operator request → assistant router
-                         ├─ explain existing evidence
-                         ├─ query → retrieve → analyze
-                         ├─ standby → retrieve → analyze → human review
-                         └─ gated investigation
-                                      ↓
-                           return to the operator
-```
+An assistant node reads the operator's request and routes it to one of four
+modes. Each mode then returns its result to the operator.
 
-The standby review node is [`review_gate_S`](KisteGraph/KisteAgent/agent.py).
-A rejected verdict is removed from the conversation state. The workbench uses
-its own in-page illustration of that decision.
+1. **Chat** explains evidence that is already in the conversation.
+2. **Custom query** builds an Elastic query, retrieves the records and analyzes them.
+3. **Standby** waits for new alerts, retrieves and analyzes them, and then stops
+   at a human review gate.
+4. **Counter-reconnaissance** runs a gated investigation of a target.
 
-Three defensive boundaries in the source:
+The standby review node is `review_gate_S` in
+[`agent.py`](KisteGraph/KisteAgent/agent.py). When the reviewer rejects a
+verdict, it is removed from the conversation state. The workbench, by
+contrast, uses its own in-page illustration of that decision.
 
-- **Target validation (M1):** binds an investigation target to originating alert
-  indicators and checks its resolved addresses against protected ranges.
-- **Severity-aware retention (M2):** gives the reserve inclusion priority, then
-  fills remaining slots from recent records and sorts the result newest first.
-  It merges supplied inputs; it does not itself infer severity.
-- **Instruction/data separation (M3):** keeps trusted analysis instructions in
-  the system role and alert content in a separately delimited user message.
-  The standby path also requires explicit human review.
+The source contains three defensive boundaries:
 
-See [the runtime security posture](KisteGraph/KisteAgent/README.md#security-posture)
-and [private reporting](SECURITY.md). These source mechanisms and the fictional
-replay do not establish a measured detection or mitigation effect.
+- **Target validation (M1)** binds an investigation target to the indicators of
+  the alert it came from and checks its resolved addresses against protected
+  ranges.
+- **Severity-aware retention (M2)** includes the reserve records first, then fills
+  the remaining slots with the most recent records, and sorts the result newest
+  first. It merges the inputs it is given; it does not infer severity itself.
+- **Instruction and data separation (M3)** keeps the trusted analysis
+  instructions in the system role and places alert content in a separate,
+  delimited user message. In addition, the standby path requires an explicit
+  human review.
+
+For details, see [the runtime security posture](KisteGraph/KisteAgent/README.md#security-posture);
+in addition, to report a vulnerability, see [SECURITY.md](SECURITY.md). These mechanisms and
+the fictional replay show how the defenses work; they do not measure a
+detection or mitigation effect.
 
 ## Source map
 
 | Start here | Responsibility |
 |---|---|
-| [`workbench/`](workbench) | Local synthetic demo, explicit HTTP routes, browser assets |
-| [`alert_retention.py`](KisteGraph/KisteAgent/alert_retention.py) | Dependency-free merge shared by demo and runtime |
-| [`agent.py`](KisteGraph/KisteAgent/agent.py) | Runtime state, router, retrieval, analysis, and review nodes |
+| [`workbench/`](workbench) | Local synthetic demo, its HTTP routes and browser assets |
+| [`alert_retention.py`](KisteGraph/KisteAgent/alert_retention.py) | Dependency-free retention merge shared by the demo and the runtime |
+| [`agent.py`](KisteGraph/KisteAgent/agent.py) | Runtime state, router, retrieval, analysis and review nodes |
 | [`mitigations.py`](KisteGraph/KisteAgent/mitigations.py) | Defensive boundaries and compatibility exports |
 | [`tests/`](tests) | Workbench behavior and browser flows |
-| [`runtime tests`](KisteGraph/KisteAgent/tests/unit_tests) | Load the graph declared in `langgraph.json` |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Checks, fixture contract, and change boundaries |
+| [`unit_tests/`](KisteGraph/KisteAgent/tests/unit_tests) | Loads the graph declared in `langgraph.json` |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Checks, fixture contract and change boundaries |
 
 ## Verify it
 
-The dependency-free gate:
+The dependency-free tests:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-For browser checks, install **Node.js 24+**, then:
+For the browser tests, install **Node.js 24+** first:
 
 ```bash
 npm ci
@@ -116,11 +117,12 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Chromium exercises the complete replay/review/reset flow, keyboard controls,
-load failure and retry, and reflow at 1440, 390, and 320 CSS pixels.
-The [Verify workflow](.github/workflows/verify.yml) also runs the existing
-configured-graph compile test with locked runtime dependencies. Live
-Elasticsearch, model responses, and operational outcomes are separate checks.
+In Chromium, these tests run the full replay, review and reset flow, the
+keyboard controls, a failed load and its retry, and the layout at 1440, 390 and
+320 CSS pixels. In addition, the [Verify workflow](.github/workflows/verify.yml)
+compiles the configured graph with the locked runtime dependencies. Live
+Elasticsearch, model responses and operational outcomes are not covered by
+these checks and need their own.
 
 ## Publications
 
@@ -131,9 +133,9 @@ Elasticsearch, model responses, and operational outcomes are separate checks.
   Attacker: Subverting Agentic LLM Security Operations in OT Networks*,
   Rahmani, Çil, Sikora.
 
-Earlier MCP servers and the first CLI prototype are preserved at
-[`legacy-pre-cleanup-2026-07-09`](https://github.com/bIackr0se/AutoMCP/tree/legacy-pre-cleanup-2026-07-09).
-The configured LangGraph runtime lives in `KisteGraph/KisteAgent`.
+This repository was called AutoMCP until December 2026. The earlier MCP servers
+and the first command-line prototype are preserved at the tag
+[`legacy-pre-cleanup-2026-07-09`](https://github.com/bIackr0se/CoAnalyst/tree/legacy-pre-cleanup-2026-07-09).
 
-MIT licensed. See [LICENSE](LICENSE) and the retained
+CoAnalyst is MIT licensed; see [LICENSE](LICENSE). The runtime also keeps the
 [LangChain starter license](KisteGraph/KisteAgent/LICENSE).
